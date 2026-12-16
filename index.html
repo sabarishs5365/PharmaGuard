@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PharmaGuard AI – Cold Chain Rescue Simulator</title>
+<meta name="claude:search" content="A simulator of a pharmaceutical cold chain monitoring system. You trigger failures such as warming, compressor faults, power cuts or vehicle breakdowns and watch it warn, recover, suggest cold storage and draft a QA incident report. All data is simulated.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&family=Barlow+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8f0f4;--card:#fff;--ink:#0d2a3f;--mute:#506b7c;--line:#c5d6e0;--ice:#0878a8;--warn:#a86400;--bad:#c02b36;--ok:#19764f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#081a27;--card:#0f2839;--ink:#e3f1f8;--mute:#93afc0;--line:#24465c;--ice:#4cc3ee;--warn:#f0ae45;--bad:#ff7880;--ok:#55cf99;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#081a27;--card:#0f2839;--ink:#e3f1f8;--mute:#93afc0;--line:#24465c;--ice:#4cc3ee;--warn:#f0ae45;--bad:#ff7880;--ok:#55cf99;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:16px}
+h1,h2,.big{font-family:'Barlow Condensed',Barlow,sans-serif;margin:0}h1{font-size:2rem}h2{font-size:1.25rem;margin-bottom:6px}
+p{margin:4px 0}.mute{color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-top:12px}
+.big{font-size:4rem;line-height:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:500 14px Barlow,sans-serif;padding:8px 12px;border-radius:4px;border:1px solid var(--ice);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{background:var(--bg)}:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.grid section{margin:0}
+.grid{margin-top:12px}
+svg{width:100%;height:auto;display:block}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+ul{list-style:none;padding:0;margin:0;max-height:180px;overflow:auto}li{border-bottom:1px solid var(--line);padding:4px 0}
+textarea{width:100%;height:260px;font:13px/1.4 ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:8px;margin-top:8px}
+</style></head><body><main>
+<h1>PharmaGuard AI</h1>
+<p class="mute">Cold chain rescue simulator. Safe range 2–8 °C. One second is about one and a half simulated minutes. All data is simulated.</p>
+
+<section>
+ <div class="row" style="justify-content:space-between"><div><span class="big" id="temp"></span></div><strong id="status" role="status"></strong></div>
+ <svg id="chart" viewBox="0 0 600 180" role="img" aria-label="Temperature history"></svg>
+ <p id="forecast"></p>
+</section>
+
+<section>
+ <h2>Trigger a problem</h2>
+ <div class="row">
+  <button data-s="drift">Door left open</button><button data-s="comp">Compressor failure</button><button data-s="van">Vehicle cooling failure</button><button data-s="glitch">Faulty sensor</button><button data-s="power">Power cut</button><button id="fix">Repair all</button><button id="reset">Restart</button>
+ </div>
+ <p><label><input type="checkbox" id="hw" checked> Compatible backup cooling and battery installed</label></p>
+</section>
+
+<div class="grid">
+ <section><h2>Cooling and compressor</h2><p id="comp"></p></section>
+ <section><h2>Sensor cross-check</h2><p id="sens"></p></section>
+ <section><h2>Power and battery</h2><p id="pow"></p></section>
+ <section><h2>Emergency cold storage</h2><div id="loc"></div></section>
+</div>
+
+<section><h2>Alerts and actions</h2><ul id="log" aria-live="polite"></ul></section>
+
+<section>
+ <h2>QA incident report</h2>
+ <div class="row"><select id="prod" aria-label="Product"><option>Vaccine, batch VX-2041</option><option>Insulin, batch IN-7783</option><option>Biologic injection, batch BL-0926</option></select><button id="gen">Prepare report</button><button id="copy">Copy</button></div>
+ <textarea id="rep" readonly aria-label="Incident report" placeholder="Trigger a problem, then prepare the report."></textarea>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const sites=[["Site A pharma cold store (sample)",12,true,true],["Site B distributor hub (sample)",7,false,true],["Site C hospital store (sample)",21,true,true],["Site D food warehouse (sample)",4,true,false]];
+let S,hist;
+function reset(){S={m:0,t:5,door:0,comp:0,van:0,glitch:0,power:0,batt:100,flag:{},trip:null,events:[],compT:0};hist=[{m:0,t:5,r:[5,5,5]}];$("log").innerHTML="";$("rep").value="";$("loc").dataset.k="";log("Monitoring started","ok");draw()}
+function log(x,c){S.events.push(`Min ${S.m}: ${x}`);const li=document.createElement("li");li.className=c||"";li.textContent=`Min ${S.m}: ${x}`;$("log").prepend(li)}
+function once(k,cond,x,c){if(cond&&!S.flag[k])log(x,c);S.flag[k]=cond}
+const hw=()=>$("hw").checked;
+function powered(){return !S.power||(hw()&&S.batt>0)}
+function backup(){return hw()&&!S.van&&S.comp&&S.compT>=3&&powered()}
+function cooling(){return !S.door&&!S.van&&powered()&&(!S.comp||backup())}
+function eta(){if(S.t>=8)return 0;const a=hist.slice(-6);if(a.length<3)return null;const s=(a.at(-1).t-a[0].t)/(a.length-1);return s>0.04?Math.ceil((8-S.t)/s):null}
+function step(){
+ S.m++;
+ if(S.comp)S.compT++;
+ if(S.power&&hw())S.batt=Math.max(0,S.batt-1.25);else if(!S.power)S.batt=Math.min(100,S.batt+1);
+ S.t+=cooling()?(5-S.t)*0.15:(S.t<24?0.2:0);
+ S.t+=(Math.random()-.5)*0.04;
+ const r=[0,1,2].map(()=>S.t+(Math.random()-.5)*0.2);
+ if(S.glitch>0){r[1]=S.t+9;S.glitch--}
+ S.t=S.t;hist.push({m:S.m,t:S.t,r});
+ if(S.trip!==null&&--S.trip<=0){S.trip=null;S.van=0;S.door=0;S.comp=0;log("Shipment arrived at cold storage. Cooling restored.","ok")}
+ const e=eta(),out=Math.max(...r)-Math.min(...r)>2;
+ once("out",out,"Sensor 2 disagrees with sensors 1 and 3. Alarm suppressed, sensor check requested.","warn");
+ once("early",S.t<8&&e!==null&&e<=15,`Early warning: 8 °C expected in about ${e} min.`,"warn");
+ once("high",S.t>8,"Temperature breach: above 8 °C. Quarantine stock pending QA review.","bad");
+ once("cf",S.comp&&S.compT>=3,hw()?"Compressor current abnormal. Backup cooling started.":"Compressor current abnormal. No backup hardware: send a technician now.","bad");
+ once("pw",!!S.power,hw()?"Mains power lost. Battery backup started.":"Mains power lost. No battery: move stock or restore power.","bad");
+ once("bl",S.power&&hw()&&S.batt<25,"Battery below 25%. Arrange a generator or transfer.","bad");
+ once("vf",!!S.van,"Vehicle cooling failed. See the emergency storage recommendation.","bad");
+ draw()
+}
+function draw(){
+ const h=hist.slice(-60),last=hist.at(-1),e=eta();
+ const sorted=[...last.r].sort((a,b)=>a-b),med=sorted[1];
+ $("temp").textContent=med.toFixed(1)+" °C";
+ const cls=S.t>8||S.t<2?"bad":(S.van||S.comp||S.power||e!==null&&e<=15)?"warn":"ok";
+ $("temp").className="big "+cls;$("status").className=cls;
+ $("status").textContent={ok:"Within range",warn:"At risk",bad:"Out of range"}[cls];
+ const top=Math.max(14,...h.map(p=>p.t+1)),y=v=>170-v/top*160,x=i=>30+i*(565/59);
+ $("chart").innerHTML=`<rect x="30" y="${y(8)}" width="565" height="${y(2)-y(8)}" fill="var(--ice)" opacity=".13"/>`+[2,8].map(v=>`<text x="4" y="${y(v)+4}" font-size="12" fill="var(--mute)">${v}°</text>`).join("")+`<polyline fill="none" stroke="var(--ice)" stroke-width="3" points="${h.map((p,i)=>x(i)+","+y(p.t)).join(" ")}"/>`+(e?`<line x1="${x(h.length-1)}" y1="${y(S.t)}" x2="${Math.min(595,x(h.length-1+e))}" y2="${y(S.t+(8-S.t)*Math.min(1,(595-x(h.length-1))/(e*565/59)))}" stroke="var(--warn)" stroke-width="3" stroke-dasharray="6 5"/>`:"");
+ $("forecast").textContent=S.t>8?"The permitted range has been breached.":e!==null?`Forecast: reaches 8 °C in about ${e} min at the current trend.`:"Forecast: no breach expected at the current trend.";
+ $("comp").textContent=S.van?"Vehicle cooling unit stopped.":S.comp?`Compressor fault, 0.4 A (normal about 4 A). ${backup()?"Backup cooling running.":"Backup not running."}`:powered()?"Compressor normal, about 4 A.":"Compressor off, no power.";
+ $("sens").innerHTML=last.r.map((v,i)=>`Sensor ${i+1}: ${v.toFixed(1)} °C`).join("<br>")+`<br><strong>${S.flag.out?"Outlier ignored, median used":"Sensors agree"}</strong>`;
+ $("pow").textContent=`${S.power?"Mains off":"Mains on"}. ${hw()?`Battery ${Math.round(S.batt)}%, about ${Math.round(S.batt/1.25)} min of cooling left.`:"No battery installed."}`;
+ locator()
+}
+function locator(){
+ const box=$("loc"),key=S.van?(S.trip===null?"pick":"go"+S.trip):"idle";
+ if(box.dataset.k===key)return;box.dataset.k=key;
+ if(!S.van){box.textContent="Standby. Activates if vehicle cooling fails.";return}
+ if(S.trip!==null){box.textContent=`Diverting. Arrival in ${S.trip} min.`;return}
+ const good=sites.filter(s=>s[2]&&s[3]).sort((a,b)=>a[1]-b[1]),b=good[0],mins=b[1]*2,left=S.t<8?Math.ceil((8-S.t)/0.2):0;
+ box.innerHTML=`<p><strong>${b[0]}</strong><br>${b[1]} km, about ${mins} min. Verified, space available.</p><p class="${mins>left?"bad":"ok"}">${mins>left?"A breach is likely before arrival. Alert QA.":"Reachable before a breach."}</p><p class="mute">Skipped: nearer sites that are unverified or full.</p><button id="go">Approve diversion</button>`;
+ $("go").onclick=()=>{S.trip=mins;log(`Diversion approved to ${b[0]}.`);draw()}
+}
+document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const s=b.dataset.s;log("Simulated: "+b.textContent);if(s=="drift")S.door=1;if(s=="comp"){S.comp=1;S.compT=0}if(s=="van")S.van=1;if(s=="glitch")S.glitch=4;if(s=="power")S.power=1});
+$("fix").onclick=()=>{Object.assign(S,{door:0,comp:0,van:0,power:0,glitch:0,trip:null,compT:0});log("All faults repaired.","ok")};
+$("reset").onclick=reset;
+$("gen").onclick=()=>{
+ const t=hist.map(p=>p.t),hi=hist.filter(p=>p.t>8).length,lo=hist.filter(p=>p.t<2).length,k=10000;
+ const mkt=k/-Math.log(t.reduce((a,v)=>a+Math.exp(-k/(v+273.15)),0)/t.length)-273.15;
+ $("rep").value=`INCIDENT REPORT (simulated data)
+Product: ${$("prod").value}
+Permitted range: 2 to 8 °C
+Period monitored: ${S.m} min
+Time above 8 °C: ${hi} min
+Time below 2 °C: ${lo} min
+Highest / lowest: ${Math.max(...t).toFixed(1)} / ${Math.min(...t).toFixed(1)} °C
+Mean kinetic temperature: ${mkt.toFixed(1)} °C
+
+Temperature history (every 5 min):
+${hist.filter((_,i)=>i%5==0).map(p=>`  ${p.m} min: ${p.t.toFixed(1)} °C`).join("\n")}
+
+Events:
+${S.events.join("\n")}
+
+Disposition: PENDING QA REVIEW. ${hi||lo?"Excursion recorded: hold the stock.":"No excursion recorded."}
+This report does not declare any medicine safe. QA must check the manufacturer's stability data.
+QA reviewer: ______   Decision: ______`};
+$("copy").onclick=()=>{const r=$("rep");r.select();navigator.clipboard?.writeText(r.value).then(()=>$("copy").textContent="Copied").catch(()=>{})};
+$("hw").onchange=()=>{S.flag.cf=S.flag.pw=false;draw()};
+reset();setInterval(step,700);
+</script></body></html>
